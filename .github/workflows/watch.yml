@@ -1,0 +1,54 @@
+name: Update Used PC Watch
+
+on:
+  schedule:
+    # 日本時間の毎日 9:00 と 21:00（UTC 0:00 / 12:00）
+    - cron: '0 0,12 * * *'
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'Gemini model ID (optional override)'
+        required: false
+        default: 'gemini-helium'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pc-watch-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Search used PCs and regenerate index.html
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ github.event.inputs.model || 'gemini-helium' }}
+        run: python update.py
+
+      - name: Commit and push updated index.html
+        run: |
+          if git diff --quiet index.html; then
+            echo "No changes to index.html"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          TIMESTAMP=$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M JST')
+          git add index.html
+          git commit -m "chore: update watch results (${TIMESTAMP})"
+          git push

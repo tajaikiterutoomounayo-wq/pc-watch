@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""中古ノートPCをGemini API（Google Searchグラウンディング）で検索し、
-1ファイルの index.html を生成・上書きするスクリプト。
+"""軽量・長時間駆動のセカンドPC（VAIO VJPJ21 / dynabook G83 / Let's note SV9系など）を
+検索・整理し、1ファイルの index.html を生成・上書きするスクリプト。
 """
 
 from __future__ import annotations
@@ -19,37 +19,51 @@ from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
 DEFAULT_MODEL = "gemini-helium"
-MAX_ITEMS = 5
+MAX_ITEMS = 6
 OUTPUT_PATH = Path(__file__).resolve().parent / "index.html"
 
-VALID_BADGE_TYPES = {"main", "near"}
+VALID_BADGE_TYPES = {"main", "cand", "near"}
 VALID_CHIP_STATUSES = {"ok", "ng", "warn"}
+
+DEFAULT_CONDITION_PILLS = [
+    "重点機種: VAIO VJPJ21 / dynabook G83 / Let's note SV9系",
+    "メモリ16GB以上",
+    "SSD 512GB以上",
+    "12〜13インチ級・軽量長時間",
+    "正規Microsoft Office必須（WPS不可）",
+    "バッテリー状態明記",
+    "優先: 3万円台（良品は4万円台まで）",
+]
 
 SEARCH_PROMPT_TEMPLATE = """\
 現在日時（日本時間）: {checked_at}
 
-メルカリ・ヤフオク・ラクマ・国内の中古PCショップ（楽天市場・Yahoo!ショッピング・PCショップ公式通販等）を対象に、Google検索を使って直近12時間以内の新着や現在販売中の在庫から、以下の条件に合う中古ノートPCを探してください。
+軽量・長時間駆動のセカンドPC購入に向けて、メルカリ（m department 等含む）・ヤフオク・ラクマ・イオシス・楽天市場・Yahoo!ショッピング・国内中古PCショップを対象に、以下の条件に合う中古ノートPCを探してください。
+
+【重点ウォッチ機種（高比率で優先検索）】
+1. VAIO Pro PJ（VJPJ21 / VJPJ22 等・12.5型・約887〜936g）
+2. dynabook G83系（G83/HS, G83/HU, G83/HR, G83/FP, G83/FR 等・13.3型・約888g前後）
+3. Panasonic Let's note SV9系（CF-SV9 / CF-SV1 / CF-QV9 等・12.1型/12.0型・軽量長時間）
+※上記3系列を最優先で探し、同等の軽量・長時間12〜13インチ級（例：富士通 LIFEBOOK U9310〜U9312 等）の優良個体があれば補助的に含めてください。15.6型や1.5kg超の大型据え置き機は除外してください。
 
 【必須条件】
 ・メモリ：16GB以上
 ・ストレージ：SSD 512GB以上
-・Office：正規Office付きが明記されていること（LibreOffice/WPS等の互換ソフト、出所不明なOffice、ライセンスキーのみ販売等は除外）
-・バッテリー：残量・状態・稼働時間などが明記されていること
+・Office：正規の Microsoft Office 付きが明記されていること（WPS Office / LibreOffice 等の互換ソフト、出所不明なOffice、ライセンスキーのみ等は除外）
+・バッテリー：残量（%）や状態・稼働時間などが明記されていること
 
 【優先条件】
-・価格：3万円台（4万円台前半でも状態や保証が良ければ「惜しい」枠として含める）
-
-【選定ルール】
-・実際に検索で見つかり、出品URLが確認できる候補のみを最大5件までピックアップしてください。架空の商品や推測URLは絶対に出さないでください。
-・すべての必須条件＋価格帯を満たす直近12時間以内の新着が見つからない場合は、`has_exact_match` を `false` にし、`notice_note` に検索結果の補足（例：フリマサイトの個別ページ取得制限や、参考として「惜しい」在庫を掲載した旨）を簡潔に書いてください。
-・条件に完全一致する新着がない場合でも、現在販売中で条件に近い「惜しい」候補があれば `items` に含めて構いません（完全になければ `items` は空配列 `[]`）。
-・編集・削除ボタンや1kg以下の重量比較に関する項目は含めないでください。
+・価格：3万円台が最優先（重点3系列の良品は4万円台後半〜49,800円前後まで「本命／候補／惜しい」枠で含める）
+・外観：使用感少なめ優先
 
 【出力形式】
-必ず以下のJSON形式のみを ```json ... ``` コードブロックで返してください。他の説明文は不要です。
+必ず以下のJSON形式のみを ```json ... ``` コードブロックで返してください。架空の商品や推測URLは絶対に出さないでください。
 
 ```json
 {{
+  "summary_headline": "今回の総評（1〜2文。必須条件クリア台数や買い時判断・待つべきか等）",
+  "summary_body": "補足コメント（例：dynabook G83系の3万円台待ちなど）",
+  "sources_note": "巡回先: メルカリ（m department等）・ヤフオク・ラクマ・楽天市場・Yahoo!ショッピング・イオシス等",
   "has_exact_match": true,
   "notice_title": "直近12時間で条件に一致する新着はありませんでした",
   "notice_note": "",
@@ -57,34 +71,29 @@ SEARCH_PROMPT_TEMPLATE = """\
     {{
       "badge_type": "main",
       "badge_label": "本命",
-      "title": "商品名（型番）",
-      "price": "38,800円",
-      "sub": "送料込み・サイト名・ショップ/出品者名・{checked_date}確認",
+      "title": "VAIO VJPJ218001846（512GB版）",
+      "price": "46,800円",
+      "sub": "送料込み・メルカリ m department・{checked_date}確認・在庫あり",
       "chips": [
         {{"status": "ok", "label": "〇 16GB以上"}},
         {{"status": "ok", "label": "〇 512GB"}},
+        {{"status": "ok", "label": "〇 軽量・長時間"}},
         {{"status": "ok", "label": "〇 正規Office"}},
         {{"status": "ok", "label": "〇 バッテリー明記"}},
-        {{"status": "ok", "label": "〇 3万円台"}}
+        {{"status": "ng", "label": "× 優先：3万円台"}}
       ],
-      "cpu": "Core i5-1135G7",
+      "cpu": "Core i5-1135G7（第11世代）",
       "memory_ssd": "16GB / 512GB",
-      "screen": "13.3型 FHD",
-      "condition_warranty": "Bランク・90日保証",
-      "office": "正規Officeの記載内容",
-      "battery": "残量・稼働時間の記載内容",
+      "screen_weight": "12.5型 FHD / 約887〜936g",
+      "condition_warranty": "Cグレード・180日保証",
+      "office": "正規Office 2021 Pro付き明記",
+      "battery": "残量〜70%以上 明記",
       "note": "購入前に出品者へ確認すべき点や所感",
       "url": "https://example.com/item/123"
     }}
   ]
 }}
 ```
-
-フィールド規約:
-- `badge_type`: 本命は `"main"`、惜しい・要確認は `"near"`
-- `badge_label`: `"本命"` または `"惜しい"`
-- `chips[].status`: 条件達成は `"ok"`、未達は `"ng"`、要確認は `"warn"`
-- `url`: 実際の出品ページの `http://` または `https://` URL
 """
 
 HTML_TEMPLATE = """\
@@ -93,20 +102,28 @@ HTML_TEMPLATE = """\
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>中古PCウォッチ結果</title>
+<title>軽量ノートPCウォッチ結果</title>
 <style>
+  * {{ box-sizing: border-box; }}
   body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif; background: #f3f4f6; color: #1f2937; margin: 0; padding: 20px; }}
-  .wrap {{ max-width: 820px; margin: 0 auto; }}
-  .page-head {{ display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }}
-  .page-head h1 {{ font-size: 20px; margin: 0; }}
+  .wrap {{ max-width: 860px; margin: 0 auto; }}
+  .page-head {{ display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }}
+  .page-head h1 {{ font-size: 20px; margin: 0; color: #111827; }}
   .page-head span {{ font-size: 13px; color: #6b7280; }}
+  .hero {{ background: #111827; color: #f9fafb; border-radius: 16px; padding: 20px 22px; margin-bottom: 18px; box-shadow: 0 4px 12px rgba(17,24,39,0.12); }}
+  .hero-headline {{ font-size: 15px; font-weight: 700; line-height: 1.6; margin: 0 0 8px; color: #ffffff; }}
+  .hero-body {{ font-size: 13px; line-height: 1.6; margin: 0 0 12px; color: #d1d5db; }}
+  .hero-pills {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }}
+  .hero-pill {{ font-size: 11px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.12); color: #e5e7eb; border: 1px solid rgba(255,255,255,0.14); }}
+  .hero-sources {{ font-size: 11px; color: #9ca3af; }}
   .card {{ background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.04); }}
-  .top {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }}
+  .top {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }}
   .title-area {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
   .badge {{ font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; color: #fff; }}
   .badge.main {{ background: #047857; }}
+  .badge.cand {{ background: #0284c7; }}
   .badge.near {{ background: #d97706; }}
-  .title {{ font-size: 18px; font-weight: 700; margin: 0; }}
+  .title {{ font-size: 18px; font-weight: 700; margin: 0; color: #111827; }}
   .price {{ font-size: 22px; font-weight: 800; color: #111827; white-space: nowrap; }}
   .sub {{ font-size: 13px; color: #6b7280; margin: 6px 0 12px; }}
   .chips {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }}
@@ -114,7 +131,7 @@ HTML_TEMPLATE = """\
   .chip.ok {{ background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }}
   .chip.ng {{ background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }}
   .chip.warn {{ background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }}
-  .specs {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; background: #f9fafb; border-radius: 10px; padding: 12px; margin-bottom: 14px; }}
+  .specs {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; background: #f9fafb; border-radius: 10px; padding: 12px; margin-bottom: 14px; }}
   .spec-label {{ font-size: 11px; color: #6b7280; margin-bottom: 2px; }}
   .spec-val {{ font-size: 13px; font-weight: 600; color: #111827; }}
   .details {{ font-size: 13px; line-height: 1.6; color: #374151; margin-bottom: 14px; }}
@@ -127,10 +144,10 @@ HTML_TEMPLATE = """\
 <body>
 <div class="wrap">
   <div class="page-head">
-    <h1>中古PCウォッチ結果</h1>
-    <span>確認日時：{checked_at}</span>
+    <h1>軽量ノートPCウォッチ結果</h1>
+    <span>確認日時：{checked_at}（毎日 9:00 / 21:00 JST 自動更新）</span>
   </div>
-{cards_html}
+{hero_html}{cards_html}
 </div>
 </body>
 </html>
@@ -179,6 +196,37 @@ def extract_json_payload(text: str) -> dict[str, Any]:
     raise ValueError(f"JSONのパースに失敗しました: {last_error}")
 
 
+def render_hero(payload: dict[str, Any]) -> str:
+    headline = str(payload.get("summary_headline", "")).strip()
+    body = str(payload.get("summary_body", "")).strip()
+    sources = str(payload.get("sources_note", "")).strip()
+    raw_pills = payload.get("condition_pills")
+    pills = (
+        [str(p).strip() for p in raw_pills if str(p).strip()]
+        if isinstance(raw_pills, list) and raw_pills
+        else DEFAULT_CONDITION_PILLS
+    )
+
+    if not headline and not body:
+        return ""
+
+    headline_html = f'    <p class="hero-headline">{esc(headline)}</p>\n' if headline else ""
+    body_html = f'    <p class="hero-body">{esc(body)}</p>\n' if body else ""
+    pills_html = "\n".join(f'      <span class="hero-pill">{esc(pill)}</span>' for pill in pills)
+    sources_html = f'    <div class="hero-sources">{esc(sources)}</div>\n' if sources else ""
+
+    return (
+        '  <div class="hero">\n'
+        f"{headline_html}"
+        f"{body_html}"
+        '    <div class="hero-pills">\n'
+        f"{pills_html}\n"
+        "    </div>\n"
+        f"{sources_html}"
+        "  </div>\n"
+    )
+
+
 def render_notice_card(title: str, note: str) -> str:
     note_block = f'\n      <div class="note">{esc(note)}</div>' if note.strip() else ""
     return (
@@ -194,7 +242,8 @@ def render_item_card(item: dict[str, Any]) -> str:
     badge_type = item.get("badge_type", "near")
     if badge_type not in VALID_BADGE_TYPES:
         badge_type = "near"
-    badge_label = item.get("badge_label") or ("本命" if badge_type == "main" else "惜しい")
+    default_labels = {"main": "本命", "cand": "候補", "near": "惜しい"}
+    badge_label = item.get("badge_label") or default_labels[badge_type]
 
     chips_html_parts: list[str] = []
     for chip in item.get("chips") or []:
@@ -218,6 +267,8 @@ def render_item_card(item: dict[str, Any]) -> str:
         else ""
     )
 
+    screen_weight = item.get("screen_weight") or item.get("screen") or "記載なし"
+
     return (
         '\n  <div class="card">\n'
         '    <div class="top">\n'
@@ -234,7 +285,7 @@ def render_item_card(item: dict[str, Any]) -> str:
         '    <div class="specs">\n'
         f'      <div><div class="spec-label">CPU</div><div class="spec-val">{esc(item.get("cpu", "記載なし"))}</div></div>\n'
         f'      <div><div class="spec-label">メモリ / SSD</div><div class="spec-val">{esc(item.get("memory_ssd", "記載なし"))}</div></div>\n'
-        f'      <div><div class="spec-label">画面</div><div class="spec-val">{esc(item.get("screen", "記載なし"))}</div></div>\n'
+        f'      <div><div class="spec-label">画面 / 重量</div><div class="spec-val">{esc(screen_weight)}</div></div>\n'
         f'      <div><div class="spec-label">状態・保証</div><div class="spec-val">{esc(item.get("condition_warranty", "記載なし"))}</div></div>\n'
         "    </div>\n"
         '    <div class="details">\n'
@@ -252,6 +303,7 @@ def render_html(payload: dict[str, Any], checked_at: str) -> str:
     items = [item for item in (raw_items or []) if isinstance(item, dict)][:MAX_ITEMS]
     has_exact_match = bool(payload.get("has_exact_match", bool(items)))
 
+    hero_html = render_hero(payload)
     cards: list[str] = []
     if not has_exact_match or not items:
         notice_title = (
@@ -266,6 +318,7 @@ def render_html(payload: dict[str, Any], checked_at: str) -> str:
 
     return HTML_TEMPLATE.format(
         checked_at=esc(checked_at),
+        hero_html=hero_html,
         cards_html="\n".join(cards),
     )
 
@@ -277,7 +330,6 @@ def query_gemini_with_search(prompt: str, api_key: str, model: str) -> str:
 
     client = genai.Client(api_key=api_key)
 
-    # 最新の Interactions API が利用可能な場合は優先使用し、未対応環境では generate_content へフォールバック
     if hasattr(client, "interactions"):
         try:
             interaction = client.interactions.create(
@@ -329,7 +381,7 @@ def run_update(output_path: Path, model: str, input_json: Path | None = None) ->
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="中古PCウォッチ結果を更新します。")
+    parser = argparse.ArgumentParser(description="軽量ノートPCウォッチ結果を更新します。")
     parser.add_argument(
         "--output",
         type=Path,

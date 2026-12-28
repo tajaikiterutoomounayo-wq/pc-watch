@@ -1,9 +1,8 @@
-name: Update Used PC Watch
+name: Update Used PC Watch (Manual Gemini API)
 
 on:
-  schedule:
-    # 日本時間の毎日 9:00 と 21:00（UTC 0:00 / 12:00）
-    - cron: '0 0,12 * * *'
+  # 定期実行は Antigravity スケジュール（毎日 9:00 / 21:00 JST）に移行済みのため無効化。
+  # Paid Tier の GEMINI_API_KEY を使って手動実行したい場合のみ workflow_dispatch から利用できます。
   workflow_dispatch:
     inputs:
       model:
